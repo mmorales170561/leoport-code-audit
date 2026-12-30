@@ -44,6 +44,11 @@ function greet(name) {
 </script>
 </body></html>`;
 $('#sampleBad').onclick = () => { $('#lang').value='app.js'; $('#code').value = BAD; setMode('paste'); run(); };
+const CVE_SAMPLE = JSON.stringify({ name: 'my-vibe-app', version: '1.0.0',
+  dependencies: { lodash: '^4.17.20', express: '^4.17.1' },
+  scripts: { test: 'node test.js' } }, null, 2);
+const cveBtn = $('#sampleCve');
+if (cveBtn) cveBtn.onclick = () => { $('#lang').value='package.json'; $('#code').value = CVE_SAMPLE; setMode('paste'); run(); };
 $('#sampleClean').onclick = () => { $('#lang').value='index.html'; $('#code').value = CLEAN; setMode('paste'); run(); };
 function setMode(m){ document.querySelector(`[data-tab="${m}"]`).click(); }
 
@@ -91,17 +96,20 @@ async function unzipText(buf) {
 
 $('#run').onclick = run;
 async function run() {
-  const st = $('#status'); st.textContent = 'Auditing…';
+  const st = $('#status'); st.textContent = '▸ scanning…';
+  document.body.classList.add('scanning');
   try {
-    let report;
+    let report, auditFiles = null;
     if (mode === 'paste') {
       const code = $('#code').value.trim();
       if (!code) throw new Error('Paste some code first — or tap a sample.');
       lastLabel = 'Pasted ' + $('#lang').value;
-      report = CodeAudit.analyzeFiles([{ name: $('#lang').value, content: code }]);
+      auditFiles = [{ name: $('#lang').value, content: code }];
+      report = CodeAudit.analyzeFiles(auditFiles);
     } else if (mode === 'files') {
       if (!uploadedFiles.length) throw new Error('Choose files first.');
       lastLabel = uploadedFiles.length + ' uploaded file(s)';
+      auditFiles = uploadedFiles;
       report = CodeAudit.analyzeFiles(uploadedFiles);
     } else if (mode === 'repo') {
       const url = $('#repoUrl').value.trim();
@@ -110,6 +118,7 @@ async function run() {
       const r = await fetch('/api/repo?url=' + encodeURIComponent(url));
       const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Repo fetch failed');
       lastLabel = 'GitHub ' + j.repo + ' (' + j.analyzedFiles + ' of ' + j.totalFiles + ' files)';
+      auditFiles = j.files;
       report = CodeAudit.analyzeFiles(j.files);
     } else {
       let url = $('#siteUrl').value.trim();
@@ -122,11 +131,40 @@ async function run() {
       report = CodeAudit.buildReport(CodeAudit.analyzeProbe(j), 1, 0);
       report.probe = j;
     }
+    // Real CVE check via OSV.dev when a package.json is in the set.
+    if (auditFiles) {
+      const deps = CodeAudit.extractDependencies(auditFiles);
+      if (deps.length) {
+        st.textContent = '▸ checking ' + deps.length + ' dependencies against OSV.dev CVE database…';
+        try {
+          const r = await fetch('/api/osv', { method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dependencies: deps }) });
+          const j = await r.json();
+          const extra = CodeAudit.osvFindings(j.results || []);
+          if (!j.ok) extra.push({ category: 'security', severity: 'info',
+            title: 'OSV CVE check unavailable — dependencies not verified',
+            file: 'package.json', line: null, evidence: j.error || '',
+            why: 'The CVE database could not be reached, so dependency safety is unknown — not clean.',
+            fix: 'Re-run later or run npm audit locally.',
+            owasp: 'A06:2021 Vulnerable and Outdated Components' });
+          const probe = report.probe;
+          report = CodeAudit.buildReport(report.findings.concat(extra), report.fileCount, report.totalBytes);
+          report.probe = probe;
+          report.osv = { ok: j.ok, checked: j.checked, error: j.error || null,
+            vulnerable: (j.results || []).filter(x => x.vulns.length).length,
+            vulnCount: (j.results || []).reduce((a, x) => a + x.vulns.length, 0) };
+        } catch (e) {
+          report.osv = { ok: false, checked: deps.length, error: String(e.message || e), vulnerable: 0, vulnCount: 0 };
+        }
+      }
+    }
     lastReport = report;
     render(report);
     saveHistory(report);
-    st.textContent = 'Done.';
+    st.textContent = '▸ scan complete.';
   } catch (e) { st.textContent = '⚠ ' + e.message; }
+  finally { document.body.classList.remove('scanning'); }
 }
 
 const VIBE = [
@@ -139,13 +177,20 @@ const VIBE = [
   [/upload/i, 'AI upload code usually accepts any file, any size. Put a fence on type and size before launch.'],
   [/header|CSP|HSTS|frame/i, 'AI rarely adds security headers unless asked. They are free armor — one config block.'],
   [/http:\/\//i, 'AI copies old http:// examples from training data. Everything should be https:// in 2026.'],
-  [/localStorage/i, 'AI stores tokens in localStorage because it is easy. Easy for you = easy for an XSS bug to steal.']
+  [/localStorage/i, 'AI stores tokens in localStorage because it is easy. Easy for you = easy for an XSS bug to steal.'],
+  [/Known vulnerability|OSV|CVE/i, 'AI pins whatever version it remembers from training — often years old with published CVEs. Always ask for current versions, then let OSV/npm audit verify.'],
+  [/Taint flow/i, 'This is the exact path an attacker walks: type something evil, watch it land in a dangerous sink. AI code rarely sanitizes unless you demand it by name.'],
+  [/Next\.js|server action/i, 'AI builds the route/action and forgets the auth check because the happy path works without it. Every server entry point needs its own lock.'],
+  [/Supabase|Firebase|service-role|Row Level/i, 'AI wires up the database fast and leaves rules/RLS for "later". Later is when the breach happens — rules first, features second.'],
+  [/helmet|rate limit/i, 'Protective middleware is invisible in demos, so AI skips it. Ask for helmet + rate limiting explicitly on every backend.']
 ];
 function vibeNote(f) { for (const [re, note] of VIBE) if (re.test(f.title)) return note; return ''; }
 function fixPrompt(f) {
   return 'Fix this issue in my code and show me the corrected code only, with a one-line explanation:\n' +
     'Issue: ' + f.title + (f.file ? '\nFile: ' + f.file + (f.line ? ' line ' + f.line : '') : '') +
     (f.evidence ? '\nCurrent code: ' + f.evidence : '') +
+    (f.owasp ? '\nOWASP Top 10: ' + f.owasp : '') +
+    (f.taint ? '\nTaint path: ' + f.evidence : '') +
     '\nRequired fix: ' + f.fix +
     '\nRules: keep the same behavior for honest users, validate all input server-side, never hardcode secrets (use environment variables), and do not weaken any existing security check.';
 }
@@ -153,8 +198,8 @@ function fixPrompt(f) {
 function esc(s){ return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function scoreCard(label, s, g) {
   const color = s >= 85 ? 'var(--grn)' : s >= 70 ? 'var(--yel)' : s >= 55 ? 'var(--org)' : 'var(--red)';
-  return `<div class="score"><div class="g" style="color:${color}">${g}</div><div class="n">${label}<br>${s}/100</div>
-    <div class="bar"><i style="width:${s}%;background:${color}"></i></div></div>`;
+  return `<div class="score"><div class="ring" style="--p:${s};--c:${color}"><span class="g" style="color:${color}">${g}</span></div>
+    <div class="n">${label}<br><strong>${s}</strong>/100</div></div>`;
 }
 function render(r) {
   $('#results').classList.remove('hidden');
@@ -169,10 +214,19 @@ function render(r) {
   r.findings.forEach(f => counts[f.severity] = (counts[f.severity] || 0) + 1);
   $('#meta').textContent = lastLabel + ' · ' + r.findings.length + ' finding(s): ' +
     ['critical','high','medium','low','info'].filter(k => counts[k]).map(k => counts[k] + ' ' + k).join(', ') +
-    (r.probe ? ' · HTTP ' + r.probe.status + ' in ' + r.probe.responseMs + ' ms' : '');
+    (r.probe ? ' · HTTP ' + r.probe.status + ' in ' + r.probe.responseMs + ' ms' : '') +
+    (r.osv ? ' · OSV.dev: ' + (r.osv.ok
+      ? r.osv.checked + ' dependencies checked, ' + r.osv.vulnCount + ' known vulnerabilities'
+      : 'CVE check unavailable (labeled in findings)') : '');
   const groups = { critical: '🔴 Critical — fix before anyone sees this', high: '🟠 High — fix before launch',
     medium: '🟡 Medium — fix this sprint', low: '🔵 Low — polish', info: '🟢 Notes' };
   let html = '';
+  const owaspEntries = Object.entries(r.owasp || {}).sort((a, b) => b[1] - a[1]);
+  if (owaspEntries.length) {
+    html += '<div class="owasp"><h3>🗂 OWASP Top 10 mapping</h3><div class="chips">' +
+      owaspEntries.map(([k, v]) => `<span class="chip">${esc(k)} <strong>×${v}</strong></span>`).join('') +
+      '</div><p class="mut">Every security finding below is tagged with its OWASP Top 10 (2021) category — the same map auditors and compliance checklists use.</p></div>';
+  }
   if (!r.findings.length) html = '<p class="why">✅ No findings. Clean code — a senior dev would approve this. Keep it that way: re-audit after big changes.</p>';
   for (const sev of ['critical','high','medium','low','info']) {
     const list = r.findings.filter(f => f.severity === sev);
@@ -182,7 +236,7 @@ function render(r) {
       const vibe = vibeNote(f);
       html += `<div class="finding ${f.severity}">
         <span class="sev">${f.severity}</span> <strong>${esc(f.title)}</strong>
-        <div class="loc">${esc(f.file)}${f.line ? ':' + f.line : ''} · ${esc(f.category)}</div>
+        <div class="loc">${esc(f.file)}${f.line ? ':' + f.line : ''} · ${esc(f.category)}${f.owasp && f.category === 'security' ? ' · <span class="owasp-tag">' + esc(f.owasp) + '</span>' : ''}</div>
         ${f.evidence ? `<div class="ev">${esc(f.evidence)}</div>` : ''}
         <p class="why">${esc(f.why)}</p>
         ${vibe ? `<p class="why">🤖 <strong>Vibe-coder note:</strong> ${esc(vibe)}</p>` : ''}
@@ -203,6 +257,9 @@ function render(r) {
     ${item(!has(/header|CSP|HSTS/i), 'Security headers on (CSP, HSTS, frame, nosniff)')}
     ${item(!has(/http:\/\//i), 'HTTPS everywhere, no mixed content')}
     ${item(!has(/upload/i), 'File uploads fenced (type + size limits)')}
+    ${item(!has(/Known vulnerability|OSV/i), 'Dependencies CVE-clean (OSV.dev / npm audit) and current')}
+    ${item(!has(/Taint flow/i), 'No taint flows: user input sanitized before every sink')}
+    ${item(!has(/Next\.js|server action|serverless|open.*rule|service-role|Row Level/i), 'Framework locks on: API/action auth, DB rules/RLS, no client secrets')}
     ${item(!has(/syntax|invalid|viewport|title/i), 'Page loads clean: title, mobile viewport, no syntax errors')}
     <li>⬜ Backups on, and you have restored one at least once</li>
     <li>⬜ Error monitoring + a way users can report problems</li>
@@ -215,14 +272,41 @@ function render(r) {
     btn.textContent = '✅ Copied — paste into your AI';
     setTimeout(() => btn.textContent = '📋 Copy fix prompt for my AI', 2500);
   });
+  renderCi(r);
   $('#results').scrollIntoView({ behavior: 'smooth' });
+}
+function renderCi(r) {
+  const box = $('#ciBox'); if (!box) return;
+  const repoInput = ($('#repoUrl') || {}).value || '';
+  const m = /github\.com\/([\w.-]+\/[\w.-]+)/.exec(repoInput);
+  const repo = m ? m[1].replace(/\.git$/, '') : 'owner/repo';
+  const yaml = CodeAudit.ciYaml();
+  const badge = CodeAudit.badgeMarkdown(repo);
+  const staticBadge = '[![Code Shield](https://leoport-code-audit.vercel.app/api/badge?score=' +
+    r.scores.overall + '&grade=' + r.scores.grades.overall + ')](https://leoport-code-audit.vercel.app/)';
+  box.innerHTML = `<h3>🤖 Put Code Shield in CI + README badge</h3>
+    <p class="mut">GitHub Action: every push/PR gets scanned; the build fails on critical/high findings or a score under 70.
+    Save as <code>.github/workflows/code-shield.yml</code> in your repo.</p>
+    <div class="ev" id="ciYaml">${esc(yaml)}</div>
+    <div class="row no-print"><button class="ghost" id="copyCi">📋 Copy GitHub Action YAML</button></div>
+    <p class="mut" style="margin-top:14px">Live README badge (re-scans the public repo, cached 1h):</p>
+    <div class="ev">${esc(badge)}</div>
+    <p class="mut">Static badge from this scan (${r.scores.grades.overall} · ${r.scores.overall}/100):</p>
+    <div class="ev">${esc(staticBadge)}</div>
+    <div class="row no-print"><button class="ghost" id="copyBadge">📋 Copy badge Markdown</button>
+    <img alt="Code Shield badge preview" src="/api/badge?score=${r.scores.overall}&grade=${r.scores.grades.overall}" height="20"></div>`;
+  const cc = $('#copyCi'); if (cc) cc.onclick = async () => { await navigator.clipboard.writeText(yaml); cc.textContent = '✅ Copied YAML'; };
+  const cb = $('#copyBadge'); if (cb) cb.onclick = async () => { await navigator.clipboard.writeText(badge); cb.textContent = '✅ Copied badge'; };
 }
 
 function reportMd(r) {
   const s = r.scores;
   let md = `# Leoport Code Audit — ${lastLabel}\n\n**Overall ${s.grades.overall} (${s.overall}/100)** · Security ${s.grades.security} (${s.security.score}) · Quality ${s.grades.quality} (${s.quality.score}) · Functionality ${s.grades.functionality} (${s.functionality.score})\n\n**Verdict:** ${r.verdict}\n`;
+  const ow = Object.entries(r.owasp || {});
+  if (ow.length) md += '\n## OWASP Top 10 mapping\n' + ow.map(([k, v]) => '- ' + k + ': ' + v + ' finding(s)').join('\n') + '\n';
+  if (r.osv) md += '\nDependencies: OSV.dev checked ' + r.osv.checked + ', ' + (r.osv.ok ? r.osv.vulnCount + ' known vulnerabilities' : 'CVE check unavailable') + '.\n';
   for (const f of r.findings)
-    md += `\n## [${f.severity.toUpperCase()}] ${f.title}\n- Where: ${f.file}${f.line ? ':' + f.line : ''} (${f.category})\n${f.evidence ? '- Evidence: `' + f.evidence.replace(/`/g, "'") + '`\n' : ''}- Why: ${f.why}\n- Fix: ${f.fix}\n`;
+    md += `\n## [${f.severity.toUpperCase()}] ${f.title}\n- Where: ${f.file}${f.line ? ':' + f.line : ''} (${f.category})${f.owasp ? '\n- OWASP: ' + f.owasp : ''}\n${f.evidence ? '- Evidence: `' + f.evidence.replace(/`/g, "'") + '`\n' : ''}- Why: ${f.why}\n- Fix: ${f.fix}\n`;
   md += '\n_Static analysis + benign probes only — not a pentest. Only audit what you own or have permission to test._\n';
   return md;
 }

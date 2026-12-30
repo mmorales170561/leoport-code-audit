@@ -2,10 +2,27 @@
 (function (root) {
 'use strict';
 var SEV = { critical: 25, high: 14, medium: 7, low: 3, info: 0 };
+function owaspFor(cat, title) {
+  var t = String(title || '');
+  if (cat !== 'security') return 'N/A — quality/functionality';
+  if (/dependency|vulnerab|CVE|OSV|outdated|verify:/i.test(t)) return 'A06:2021 Vulnerable and Outdated Components';
+  if (/XSS|innerHTML|raw HTML|SQL|eval|Function\(\)|document\.write|injection|taint flow|shell command/i.test(t)) return 'A03:2021 Injection';
+  if (/SSRF|server-side request/i.test(t)) return 'A10:2021 Server-Side Request Forgery';
+  if (/API route without|server action|without auth|open.*rules|allow read|access control|authorization/i.test(t)) return 'A01:2021 Broken Access Control';
+  if (/rate limit|upload without|insecure design/i.test(t)) return 'A04:2021 Insecure Design';
+  if (/header|CSP|HSTS|frame|nosniff|referrer|permissions-policy|CORS|exposed|NEXT_PUBLIC|client-exposed|helmet|misconfig|plain HTTP|mixed content/i.test(t)) return 'A05:2021 Security Misconfiguration';
+  if (/weak hash|Math\.random|http:\/\/|cryptograph/i.test(t)) return 'A02:2021 Cryptographic Failures';
+  if (/secret|credential|password|token|session|cookie|login|auth|JWT|private key|\.env|service.role/i.test(t)) return 'A07:2021 Identification and Authentication Failures';
+  if (/integrity|deserialize/i.test(t)) return 'A08:2021 Software and Data Integrity Failures';
+  if (/log|monitor/i.test(t)) return 'A09:2021 Security Logging and Monitoring Failures';
+  return 'A05:2021 Security Misconfiguration';
+}
 function finding(cat, sev, title, file, line, evidence, why, fix) {
   return { category: cat, severity: sev, title: title, file: file || '(input)', line: line || null,
-    evidence: (evidence || '').slice(0, 160), why: why, fix: fix };
+    evidence: (evidence || '').slice(0, 300), why: why, fix: fix, owasp: owaspFor(cat, title) };
 }
+var SANITIZER_RE = /(escapeHtml|escapeHTML|escape_html|escapeHTML|sanitize|DOMPurify|encodeURIComponent|validator\.escape|he\.encode|xss\s*\(|bleach|purify|\besc\s*\(|\bescape\s*\()/i;
+function isPatternLine(line) { return /\.test\(line\)|\/\\[bdsw]|^\s*\[\//.test(line); }
 function linesOf(c) { return c.split(/\r?\n/); }
 function entropy(s) {
   var f = {}, i; for (i = 0; i < s.length; i++) f[s[i]] = (f[s[i]] || 0) + 1;
@@ -104,23 +121,23 @@ function analyzeFiles(files) {
           'Long random strings in code are usually keys. If it unlocks anything, it does not belong in source.',
           'Confirm what it is; if a credential, move to env vars and rotate.');
 
-      if (/\beval\s*\(/.test(line) && !/^\s*\/\//.test(line))
+      if (/\beval\s*\(/.test(line) && !/^\s*\/\//.test(line) && !isPatternLine(line) && !/'eval\(\)/.test(line))
         add('security','critical','eval() — code injection sink',
           'eval runs text as code. If any of that text comes from a user, they are driving your system.',
           'Replace with JSON.parse / a lookup table / explicit logic. Never eval user input.');
-      if (/new Function\s*\(/.test(line))
+      if (/new Function\s*\(/.test(line) && !isPatternLine(line) && !/'new Function/.test(line))
         add('security','high','new Function() — code injection sink','Same risk family as eval.','Use explicit functions instead.');
-      if (/\.innerHTML\s*(\+?=)/.test(line) && !/innerHTML\s*=\s*['"`]\s*['"`]/.test(line))
+      if (/\.innerHTML\s*(\+?=)/.test(line) && !/innerHTML\s*=\s*['"`]\s*['"`]/.test(line) && !SANITIZER_RE.test(line))
         add('security','high','innerHTML assignment — XSS sink',
           'innerHTML pastes raw HTML into the page. User text in there = script running in visitors\' browsers (XSS), like letting a stranger rewire the panel.',
           'Use textContent for text, or sanitize with DOMPurify before innerHTML.');
-      if (/document\.write\s*\(/.test(line)) add('security','high','document.write()','Blocks parsing and is an XSS sink.','Use DOM APIs / textContent.');
-      if (/dangerouslySetInnerHTML|v-html/.test(line)) add('security','high','Raw HTML injection (React/Vue)','Bypasses framework escaping — XSS if content is user-influenced.','Sanitize with DOMPurify or render as text.');
+      if (/document\.write\s*\(/.test(line) && !isPatternLine(line)) add('security','high','document.write()','Blocks parsing and is an XSS sink.','Use DOM APIs / textContent.');
+      if (/dangerouslySetInnerHTML|v-html/.test(line) && !SANITIZER_RE.test(line)) add('security','high','Raw HTML injection (React/Vue)','Bypasses framework escaping — XSS if content is user-influenced.','Sanitize with DOMPurify or render as text.');
       if (/\b(SELECT\b[^<>]*\bFROM|INSERT\s+INTO|DELETE\s+FROM|UPDATE\s+\w+\s+SET)\b/i.test(line) && !/<\/?select/i.test(line) && /(\+\s*\w|\$\{|%s|format\(|f['"])/.test(line))
         add('security','critical','SQL built by string concatenation — injection risk',
           'Gluing user input into SQL is leaving the disconnect open: input like \' OR 1=1 -- rewrites the query.',
           'Use parameterized queries: db.query("SELECT … WHERE id = ?", [id]).');
-      if (/child_process|exec\s*\(|execSync|os\.system|subprocess.*shell\s*=\s*True/.test(line) && /(\+|\$\{|%|format)/.test(line))
+      if (/(child_process|execSync|os\.system|subprocess.*shell\s*=\s*True|(^|[^\w.])exec\s*\()/.test(line) && !/\.exec\s*\(/.test(line) && /(\+|\$\{|%|format)/.test(line) && !isPatternLine(line))
         add('security','high','Shell command built from strings — command injection risk','User input in a shell string can run arbitrary commands.','Use execFile with an argument array; validate input against an allowlist.');
       if (/Access-Control-Allow-Origin['"]?\s*[:=,]\s*['"]\*['"]|cors\(\s*\)|origin\s*:\s*['"]\*['"]/.test(line))
         add('security','high','Wildcard CORS (any site may call this API)','Any website can make browsers call your API — dangerous with credentials.','Allowlist your own origins; never combine * with credentials.');
@@ -195,11 +212,308 @@ function analyzeFiles(files) {
     }
   });
 
+  findings = findings.concat(taintFindings(files), frameworkFindings(files));
   return buildReport(findings, files.length, totalBytes);
 }
 
+/* ---------- data-flow-lite taint tracking ---------- */
+var TAINT_SOURCES = [
+  [/\breq\.(query|body|params|headers|cookies)\b/, 'req.$1'],
+  [/\brequest\.(query|body|params|headers|cookies)\b/, 'request.$1'],
+  [/\bctx\.(query|params|request\.body)\b/, 'ctx.$1'],
+  [/\blocation\.(search|hash|href)\b/, 'location.$1'],
+  [/\bdocument\.(URL|referrer|cookie)\b/, 'document.$1'],
+  [/\b(localStorage|sessionStorage)\.getItem\s*\(/, '$1.getItem()'],
+  [/\bprompt\s*\(/, 'prompt()'],
+  [/new\s+URLSearchParams\b/, 'URLSearchParams'],
+  [/(?:getElementById|querySelector)\s*\([^)]*\)\.value\b/, 'form field .value'],
+  [/\b(?:e|event)\.target\.value\b/, 'event.target.value']
+];
+var TAINT_SINKS = [
+  [/\.innerHTML\s*\+?=/, 'innerHTML (XSS)', 'critical', 'Use textContent for user text, or sanitize with DOMPurify/escapeHtml before innerHTML.'],
+  [/\.outerHTML\s*\+?=/, 'outerHTML (XSS)', 'critical', 'Use textContent / DOM APIs, or sanitize before outerHTML.'],
+  [/insertAdjacentHTML\s*\(/, 'insertAdjacentHTML (XSS)', 'critical', 'Insert text with textContent, or sanitize the HTML first.'],
+  [/document\.write\s*\(/, 'document.write (XSS)', 'critical', 'Use DOM APIs with textContent instead.'],
+  [/\beval\s*\(/, 'eval() (code injection)', 'critical', 'Never eval user input — use JSON.parse or a lookup table.'],
+  [/new\s+Function\s*\(/, 'new Function() (code injection)', 'critical', 'Never build functions from user input.'],
+  [/dangerouslySetInnerHTML|v-html/, 'raw HTML injection (XSS)', 'critical', 'Sanitize with DOMPurify or render as text.'],
+  [/\b(?:query|execute|raw|exec)\s*\([^)]*(?:\+|\$\{)/, 'SQL query string (SQL injection)', 'critical', 'Use parameterized queries with placeholders — never glue input into SQL.'],
+  [/(?:^|[^\w.])(?:exec|execSync|spawn|execFile)\s*\([^)]*(?:\+|\$\{)/, 'shell command (command injection)', 'critical', 'Use execFile with an argument array and an allowlist; never build shell strings from input.'],
+  [/\b(?:fetch|axios\.(?:get|post|request))\s*\(/, 'outbound fetch URL (SSRF)', 'high', 'Allowlist destination hosts server-side; never fetch a user-supplied URL blindly.'],
+  [/\bres\.(?:send|write|end)\s*\(/, 'HTTP response body (reflected XSS)', 'high', 'Escape user data before putting it in HTML responses (or return JSON with a JSON content type).'],
+  [/\bres\.redirect\s*\(|location\.href\s*=/, 'redirect target (open redirect)', 'high', 'Allowlist redirect destinations to your own paths/domains.']
+];
+var COMMON_VARS = { name:1, id:1, data:1, value:1, result:1, input:1, query:1, url:1, code:1, text:1, html:1, user:1, item:1, res:1, req:1, err:1, error:1, body:1, files:1, findings:1, report:1, raw:1, repo:1, deps:1, osv:1, headers:1, resp:1, response:1, out:1, list:1, content:1, title:1, label:1, key:1, token:1 };
+function sourceLabel(line) {
+  for (var i = 0; i < TAINT_SOURCES.length; i++) {
+    var m = TAINT_SOURCES[i][0].exec(line);
+    if (m) return TAINT_SOURCES[i][1].replace('$1', m[1] || '');
+  }
+  return null;
+}
+function taintFindings(files) {
+  var tainted = {}; /* file\0var -> {source, file, line, chain, varName} */
+  var parsed = files.map(function (f) { return { name: f.name, lines: linesOf(f.content || '') }; });
+  function rhsTaint(rhs, file, lineNo) {
+    if (SANITIZER_RE.test(rhs) || /\b(?:Number|parseInt|parseFloat|Boolean)\s*\(/.test(rhs)) return null;
+    var src = sourceLabel(rhs);
+    if (src) return { source: src, file: file, line: lineNo, chain: [] };
+    for (var key in tainted) {
+      var o = tainted[key], v = o.varName;
+      if (o.file !== file && (COMMON_VARS[v] || v.length < 4)) continue;
+      if (new RegExp('\\b' + v.replace(/\$/g, '\\$') + '\\b').test(rhs)) {
+        if (o.chain.length > 5) continue;
+        return { source: o.source, file: o.file, line: o.line, chain: o.chain.concat([v]) };
+      }
+    }
+    return null;
+  }
+  for (var pass = 0; pass < 6; pass++) {
+    var changed = false;
+    parsed.forEach(function (f) {
+      f.lines.forEach(function (line, i) {
+        var dest = /^\s*(?:const|let|var)?\s*\{([^}]+)\}\s*=\s*(.+)$/.exec(line);
+        if (dest) {
+          var t0 = rhsTaint(dest[2], f.name, i + 1);
+          if (t0) dest[1].split(',').forEach(function (part) {
+            var v = part.split(':').pop().split('=')[0].trim();
+            if (/^[A-Za-z_$][\w$]*$/.test(v) && !tainted[f.name + '\0' + v]) { t0.varName = v; tainted[f.name + '\0' + v] = t0; changed = true; }
+          });
+          return;
+        }
+        var m = /^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(.+)$/.exec(line) ||
+                /^\s*([A-Za-z_$][\w$]*)\s*\+?=\s*(.+)$/.exec(line);
+        if (!m || /^(if|for|while|return)$/.test(m[1])) return;
+        var t = rhsTaint(m[2], f.name, i + 1);
+        if (t) { var k2 = f.name + '\0' + m[1]; if (!tainted[k2]) { t.varName = m[1]; tainted[k2] = t; changed = true; } }
+        else if (SANITIZER_RE.test(m[2]) && tainted[f.name + '\0' + m[1]]) { delete tainted[f.name + '\0' + m[1]]; changed = true; }
+      });
+    });
+    if (!changed) break;
+  }
+  var out = [], seen = {};
+  parsed.forEach(function (f) {
+    f.lines.forEach(function (line, i) {
+      TAINT_SINKS.forEach(function (sink) {
+        if (!sink[0].test(line)) return;
+        var isSql = /SQL/.test(sink[1]);
+        if (!isSql && SANITIZER_RE.test(line)) return;
+        if (/\b(?:Number|parseInt|parseFloat)\s*\(/.test(line) && !sourceLabel(line)) return;
+        if (isPatternLine(line)) return;
+        var seg = line;
+        var fetchM = /(?:fetch|axios\.(?:get|post|request))\s*\(/.exec(line);
+        if (fetchM && /SSRF/.test(sink[1])) seg = line.slice(fetchM.index).split(',')[0];
+        var eqM = /\.innerHTML\s*\+?=|\.outerHTML\s*\+?=/.exec(line);
+        if (eqM) seg = line.slice(eqM.index + eqM[0].length);
+        var direct = sourceLabel(seg), hitVar = null, origin = null;
+        if (direct) origin = { source: direct, file: f.name, line: i + 1, chain: [] };
+        else {
+          for (var key2 in tainted) {
+            var o2 = tainted[key2], v2 = o2.varName;
+            if (o2.file !== f.name && (COMMON_VARS[v2] || v2.length < 4)) continue;
+            if (new RegExp('\\b' + v2.replace(/\$/g, '\\$') + '\\b').test(seg)) {
+              hitVar = v2; origin = o2; break;
+            }
+          }
+        }
+        if (!origin) return;
+        var key = f.name + ':' + (i + 1) + ':' + sink[1] + ':' + (hitVar || direct);
+        if (seen[key]) return; seen[key] = true;
+        var path = origin.source + ' (' + origin.file + ':' + origin.line + ')' +
+          (origin.chain.length ? ' → ' + origin.chain.join(' → ') : '') +
+          (hitVar ? ' → ' + hitVar : '') + ' → ' + sink[1] + ' (' + f.name + ':' + (i + 1) + ')';
+        var fd = finding('security', sink[2], 'Taint flow: user input reaches ' + sink[1], f.name, i + 1,
+          path + '  |  ' + line.trim(),
+          'Traced like a wire run: data a stranger controls (' + origin.source + ') flows into ' + sink[1] +
+          ' with no sanitizer in between. That is exactly how injection attacks get in — the input stops being data and becomes instructions.',
+          sink[3]);
+        fd.taint = { source: origin.source, sourceFile: origin.file, sourceLine: origin.line,
+          via: origin.chain.concat(hitVar ? [hitVar] : []), sink: sink[1], sinkFile: f.name, sinkLine: i + 1 };
+        out.push(fd);
+      });
+    });
+  });
+  return out;
+}
+
+/* ---------- framework-specific rules ---------- */
+function frameworkFindings(files) {
+  var out = [];
+  var all = files.map(function (f) { return f.content || ''; }).join('\n');
+  var AUTH_RE = /(getServerSession|auth\s*\(|verify(Token|Session|Auth)?|session|authorization|supabase\.auth|clerk|getUser\s*\(|requireAuth|isAuthenticated|currentUser|jwt\.verify|checkAuth|withAuth|protect)/i;
+  files.forEach(function (f) {
+    var name = f.name.replace(/\\/g, '/'), c = f.content || '', ls = linesOf(c);
+    function add(sev, title, line, ev, why, fix) { out.push(finding('security', sev, title, name, line, ev, why, fix)); }
+    ls.forEach(function (line, i) {
+      var n = i + 1, t = line.trim();
+      var pub = /\b(NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_)([A-Z0-9_]*)\b/.exec(line);
+      if (pub && /(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|PASSWD|_TOKEN)/.test(pub[2]))
+        add('critical', 'Client-exposed secret env var: ' + pub[1] + pub[2], n, t,
+          pub[1] + ' variables are baked into the browser bundle — every visitor can read this secret. It is a key printed on the outside of the lock.',
+          'Rename without the ' + pub[1] + ' prefix, read it only in server code, and ROTATE the exposed value.');
+      else if (pub && /_KEY$/.test(pub[2]) && !/(ANON|PUBLISHABLE)/.test(pub[2]))
+        add('medium', 'Verify client-exposed key is publishable: ' + pub[1] + pub[2], n, t,
+          'Anything with the ' + pub[1] + ' prefix ships to browsers. Publishable/anon keys are fine; secret keys are not.',
+          'Confirm this is a publishable/anon key. If it is a secret key, move it server-side and rotate.');
+      if (/service_role|SERVICE_ROLE/.test(line) && !isPatternLine(line) && !/\.test\(pub/.test(line) &&
+          (/use client/.test(c) || /(^|\/)(components|pages|app)\//.test(name) && !/(^|\/)api\//.test(name) || /NEXT_PUBLIC_/.test(line)))
+        add('critical', 'Supabase service-role key reachable from client code', n, t,
+          'The service-role key bypasses Row Level Security completely — it is the master key to the whole database. In browser code, anyone can take it.',
+          'Use the anon key in the browser with RLS policies; keep service-role only in server routes/env vars. Rotate if it shipped.');
+      if (/allow\s+(read|write|read\s*,\s*write|get|list|create|update|delete)[^;:]*:\s*if\s+true/.test(line))
+        add('critical', 'Firebase/Firestore open security rule (if true)', n, t,
+          'This rule lets anyone on the internet read/write this data without logging in. The database door is not just unlocked — it is removed.',
+          'Require auth and ownership, e.g. allow read, write: if request.auth != null && request.auth.uid == userId;');
+    });
+    if (/firebaseConfig|initializeApp\s*\(/.test(c) && /apiKey\s*:/.test(c))
+      add('info', 'Firebase web apiKey is an identifier, not a secret — security lives in your rules', null, '',
+        'Unlike most API keys, the Firebase web apiKey just names your project. What protects data is Firestore/Storage security rules + Auth. Do not rely on hiding this key.',
+        'Audit your security rules (no "if true"), enable App Check, and restrict the key by HTTP referrer in Google Cloud Console.');
+    if (/(supabase|createClient\s*\()/.test(c) && /(ANON|anonKey|anon_key)/.test(c) && !/row level security|RLS|policy/i.test(all))
+      add('medium', 'Supabase anon key used — verify Row Level Security is ON', null, '',
+        'The anon key is safe to ship ONLY if every table has RLS enabled with policies. Without RLS, the anon key reads/writes everything.',
+        'Enable RLS on every table and add policies (auth.uid() = user_id). Test with the anon key while logged out.');
+    var isNextApi = /(^|\/)(app\/api\/.+\/route|pages\/api\/.+)\.(js|jsx|ts|tsx)$/.test(name);
+    if (isNextApi && /(export\s+(async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE)|export\s+default|export\s+const\s+(GET|POST|PUT|PATCH|DELETE))/.test(c) && !AUTH_RE.test(c)) {
+      var mutating = /\b(POST|PUT|PATCH|DELETE)\b/.test(c) || /(insert|update|delete|upsert)\s*\(/.test(c);
+      add(mutating ? 'high' : 'medium', 'Next.js API route without an auth check', null, name,
+        'This route answers anyone who finds the URL' + (mutating ? ' and it changes data' : '') + '. AI code often builds the route and forgets the lock — hiding the link is not security.',
+        'Check the session at the top of the handler (auth()/getServerSession()/supabase.auth.getUser()) and return 401 when absent. Validate input server-side too.');
+    }
+    if (/['"]use server['"]/.test(c) && /export\s+async\s+function/.test(c) && !AUTH_RE.test(c))
+      add('high', 'Next.js server action without an auth check', null, name,
+        'Server actions are public endpoints wearing a function costume — anyone can invoke them with crafted requests, not just your form.',
+        'Verify session + authorization inside every server action; validate arguments with a schema (zod).');
+    if (/express\s*\(\s*\)/.test(c)) {
+      if (!/helmet/.test(all)) add('medium', 'Express app without helmet security headers', null, name,
+        'Helmet sets the standard protective headers (CSP, nosniff, frame protection) in one line. Without it the panel has no cover.',
+        'npm i helmet, then app.use(helmet()) before routes.');
+      if (/(app|router)\.(post|put|patch|delete)/.test(c) && !/rateLimit|rate-limit|limiter|throttle/i.test(all))
+        add('medium', 'Express write routes with no rate limiting visible', null, name,
+          'Unlimited requests = brute force and spam floods cost you nothing to prevent and plenty to clean up.',
+          'Add express-rate-limit on auth/write routes.');
+      if (/express\.json\s*\(\s*\)/.test(c))
+        add('low', 'express.json() without a body size limit', null, name,
+          'Default limits exist but explicit is better — giant payloads are a cheap denial-of-service.',
+          'app.use(express.json({ limit: "100kb" })) sized to your real payloads.');
+    }
+    if (/(^|\/)api\/[^/]+\.(js|ts)$/.test(name) && !isNextApi &&
+        /(module\.exports|export\s+default)/.test(c) &&
+        /(POST|PUT|PATCH|DELETE)/.test(c) && /(insert|update|delete|upsert|create|save)\s*\(/i.test(c) && !AUTH_RE.test(c))
+      add('high', 'Serverless API handler mutates data without an auth check', null, name,
+        'This endpoint changes data and never asks who is calling. Anyone with the URL can drive it.',
+        'Verify a session/token before mutating; return 401 otherwise. Check req.method too.');
+    if (/vercel\.json$/.test(name)) {
+      try {
+        var vj = JSON.parse(c);
+        if (vj.env) Object.keys(vj.env).forEach(function (k) {
+          if (/(SECRET|PRIVATE|PASSWORD|TOKEN|KEY)/.test(k) && vj.env[k])
+            add('critical', 'Secret value committed in vercel.json env: ' + k, null, k,
+              'vercel.json is committed to the repo — a secret value here is public to anyone with repo access.',
+              'Set it in Vercel project env vars (sensitive), remove from vercel.json, rotate the value.');
+        });
+        if (!vj.headers) add('medium', 'vercel.json has no security headers block', null, name,
+          'Vercel will not add CSP/HSTS/frame protection for you by default.',
+          'Add a headers block: CSP, HSTS, X-Content-Type-Options, Referrer-Policy, Permissions-Policy.');
+      } catch (e) {}
+    }
+    if (/next\.config\.(js|ts|mjs)$/.test(name) && /env\s*:\s*\{[^}]*?(SECRET|PRIVATE|PASSWORD)/.test(c))
+      add('critical', 'next.config env exposes a secret to the browser bundle', null, name,
+        'Values in next.config env are inlined into client JavaScript — readable by every visitor.',
+        'Remove from env config; read server-only env vars in server code. Rotate the exposed value.');
+  });
+  return out;
+}
+
+/* ---------- dependencies / OSV / CI helpers ---------- */
+function extractDependencies(files) {
+  var deps = [];
+  files.forEach(function (f) {
+    if (!/package\.json$/.test(f.name)) return;
+    var pkg; try { pkg = JSON.parse(f.content || ''); } catch (e) { return; }
+    [['dependencies', false], ['devDependencies', true], ['peerDependencies', true], ['optionalDependencies', false]]
+    .forEach(function (pair) {
+      var d = pkg[pair[0]] || {};
+      Object.keys(d).forEach(function (name) {
+        var range = String(d[name]);
+        if (/^(file:|link:|workspace:|git|https?:|npm:)/.test(range) || range === '*' || range === 'latest') return;
+        var m = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/.exec(range);
+        if (!m) return;
+        deps.push({ name: name, version: m[1], range: range, file: f.name, dev: pair[1] });
+      });
+    });
+  });
+  var seen = {};
+  return deps.filter(function (d) { var k = d.name + '@' + d.version; if (seen[k]) return false; seen[k] = true; return true; });
+}
+function osvFindings(results) {
+  var out = [], sevMap = { CRITICAL: 'critical', HIGH: 'high', MODERATE: 'medium', MEDIUM: 'medium', LOW: 'low' };
+  (results || []).forEach(function (r) {
+    (r.vulns || []).forEach(function (v) {
+      var sev = sevMap[String(v.severity || '').toUpperCase()] || 'medium';
+      var cve = (v.aliases || []).filter(function (a) { return /^CVE-/.test(a); })[0];
+      var fd = finding('security', sev,
+        'Known vulnerability (OSV): ' + r.name + '@' + r.version + ' — ' + v.id + (cve ? ' (' + cve + ')' : ''),
+        r.file || 'package.json', null,
+        (v.summary || '').slice(0, 220),
+        'This is a real, published vulnerability in a part you installed — not a guess. ' +
+        (v.summary ? v.summary + ' ' : '') +
+        'Attackers scan for known-vulnerable versions automatically, like checking every house on the street for one known broken lock model.',
+        v.fixed ? 'Update ' + r.name + ' to ' + v.fixed + ' or newer (npm i ' + r.name + '@^' + v.fixed + '), then re-run the audit.'
+                : 'Update ' + r.name + ' to the latest patched release (check the advisory), then re-run the audit.');
+      fd.osv = { id: v.id, aliases: v.aliases || [], severity: v.severity || null, fixed: v.fixed || null, package: r.name, version: r.version };
+      out.push(fd);
+    });
+  });
+  return out;
+}
+function ciYaml() {
+  return [
+    '# .github/workflows/code-shield.yml — Leoport Code Shield in CI',
+    'name: Code Shield',
+    'on: [push, pull_request]',
+    'jobs:',
+    '  shield:',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - uses: actions/checkout@v4',
+    '      - uses: actions/setup-node@v4',
+    '        with: { node-version: 20 }',
+    '      - name: Run Leoport Code Shield (fails on critical/high or score < 70)',
+    '        run: |',
+    '          node <<\'NODE\'',
+    '          const fs = require("fs"), path = require("path");',
+    '          const TEXT = /\\.(js|jsx|ts|tsx|mjs|cjs|html?|css|py|json|ya?ml)$/i;',
+    '          const files = [];',
+    '          (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) {',
+    '            if (/node_modules|\\.git|dist|build/.test(e.name)) continue;',
+    '            const p = path.join(d, e.name);',
+    '            if (e.isDirectory()) walk(p);',
+    '            else if ((TEXT.test(e.name) || e.name === "package.json") && files.length < 60) {',
+    '              const c = fs.readFileSync(p, "utf8");',
+    '              if (c.length < 200000) files.push({ name: p, content: c }); } } })(".");',
+    '          (async () => {',
+    '            const r = await fetch("https://leoport-code-audit.vercel.app/api/scan", {',
+    '              method: "POST", headers: { "Content-Type": "application/json" },',
+    '              body: JSON.stringify({ files }) });',
+    '            const j = await r.json();',
+    '            console.log("Code Shield:", j.scores.grades.overall, j.scores.overall + "/100 —", j.verdict);',
+    '            for (const f of j.findings.filter(f => ["critical","high"].includes(f.severity)))',
+    '              console.log("::error::[" + f.severity + "] " + f.title + " (" + f.file + (f.line ? ":" + f.line : "") + ")");',
+    '            const bad = j.findings.some(f => ["critical","high"].includes(f.severity));',
+    '            if (bad || j.scores.overall < 70) process.exit(1);',
+    '          })();',
+    '          NODE'
+  ].join('\n');
+}
+function badgeMarkdown(repo) {
+  var r = String(repo || 'owner/repo').replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
+  return '[![Code Shield](https://leoport-code-audit.vercel.app/api/badge?repo=' + encodeURIComponent(r) +
+    ')](https://leoport-code-audit.vercel.app/)';
+}
+
 function score(findings, cat) {
-  var s = 100, counts = { critical:0, high:0, medium:0, low:0 }, seen = {};
+  var s = 100, counts = { critical:0, high:0, medium:0, low:0, info:0 }, seen = {};
   findings.forEach(function (f) { if (f.category === cat) {
     var key = f.title.replace(/\(\d+[^)]*\)/g, '');
     seen[key] = (seen[key] || 0) + 1;
@@ -217,12 +531,17 @@ function buildReport(findings, fileCount, totalBytes) {
     : high > 0 ? 'SHIP WITH FIXES — address high items this sprint; nothing here blocks a careful launch.'
     : overall >= 85 ? 'SHIP IT — a senior dev would sign this off.'
     : 'SHIP WITH FIXES — clean up the medium/low list as you go.';
+  var owasp = {};
+  findings.forEach(function (f) {
+    if (!f.owasp) f.owasp = owaspFor(f.category, f.title);
+    if (f.category === 'security') owasp[f.owasp] = (owasp[f.owasp] || 0) + 1;
+  });
   var order = { critical:0, high:1, medium:2, low:3, info:4 };
   findings.sort(function(a,b){ return order[a.severity]-order[b.severity]; });
   return { findings: findings, fileCount: fileCount, totalBytes: totalBytes,
     scores: { quality: q, security: sec, functionality: fn, overall: overall,
       grades: { quality: grade(q.score), security: grade(sec.score), functionality: grade(fn.score), overall: grade(overall) } },
-    verdict: verdict };
+    verdict: verdict, owasp: owasp };
 }
 
 /* merge live-URL probe results into findings */
@@ -263,7 +582,9 @@ function analyzeProbe(p) {
   return f;
 }
 
-var api = { analyzeFiles: analyzeFiles, analyzeProbe: analyzeProbe, buildReport: buildReport, entropy: entropy };
+var api = { analyzeFiles: analyzeFiles, analyzeProbe: analyzeProbe, buildReport: buildReport, entropy: entropy,
+  owaspFor: owaspFor, taintFindings: taintFindings, frameworkFindings: frameworkFindings,
+  extractDependencies: extractDependencies, osvFindings: osvFindings, ciYaml: ciYaml, badgeMarkdown: badgeMarkdown };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.CodeAudit = api;
 })(typeof window !== 'undefined' ? window : globalThis);

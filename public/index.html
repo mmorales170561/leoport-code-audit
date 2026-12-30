@@ -2,44 +2,94 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Leoport Code Shield — Protect your vibe-coded app before launch</title>
-<meta name="description" content="Senior-developer-grade code quality, security (OWASP-style) and functionality audit for pasted code, files, GitHub repos and live websites.">
+<meta name="description" content="Senior-developer-grade code quality, security (OWASP Top 10, real OSV CVE checks, taint tracking, framework rules) and functionality audit for pasted code, files, GitHub repos and live websites.">
 <style>
-:root{--bg:#0b1220;--card:#131c30;--ink:#e8eef8;--mut:#93a4bd;--acc:#ffb020;--red:#ff5470;--org:#ff8c42;--yel:#ffd166;--grn:#2ed573;--line:#24314d}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-header{padding:28px 20px 8px;max-width:1020px;margin:auto}
-h1{margin:0;font-size:clamp(26px,5vw,42px)}h1 .lion{filter:drop-shadow(0 2px 6px #0008)}
-.sub{color:var(--mut);margin:6px 0 0;max-width:760px;line-height:1.5}
-main{max-width:1020px;margin:auto;padding:16px 20px 60px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
+:root{--bg:#04070f;--bg2:#070d1a;--card:#0a1222;--card2:#0d1730;--ink:#e6f4ff;--mut:#8fb3cc;--acc:#00e5ff;--grn:#00ff9d;--red:#ff5470;--org:#ff8c42;--yel:#ffd166;--line:#12314d;--glow:0 0 18px rgba(0,229,255,.35)}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);
+background:
+ radial-gradient(900px 500px at 85% -10%,rgba(0,229,255,.14),transparent 60%),
+ radial-gradient(700px 420px at -10% 20%,rgba(0,255,157,.09),transparent 60%),
+ linear-gradient(rgba(0,229,255,.045) 1px,transparent 1px),
+ linear-gradient(90deg,rgba(0,229,255,.045) 1px,transparent 1px),
+ linear-gradient(180deg,var(--bg2),var(--bg));
+background-size:auto,auto,34px 34px,34px 34px,auto;min-height:100vh}
+body.scanning::before{content:"";position:fixed;left:0;right:0;top:0;height:3px;z-index:50;
+background:linear-gradient(90deg,transparent,var(--acc),var(--grn),transparent);
+background-size:40% 100%;background-repeat:no-repeat;animation:scan 1.1s linear infinite;box-shadow:var(--glow)}
+@keyframes scan{from{background-position:-40% 0}to{background-position:140% 0}}
+header{padding:30px 20px 6px;max-width:1060px;margin:auto}
+.hero{display:flex;gap:18px;align-items:flex-end}
+.hero-txt{flex:1;min-width:0}
+.leo{height:168px;width:auto;filter:drop-shadow(0 0 22px rgba(0,229,255,.45));flex:none}
+@media(max-width:640px){.leo{height:104px}}
+.term{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--grn);font-size:13px;letter-spacing:.04em}
+.term::after{content:"▊";animation:blink 1s steps(1) infinite;color:var(--acc)}
+@keyframes blink{50%{opacity:0}}
+h1{margin:4px 0 0;font-size:clamp(28px,5.4vw,46px);letter-spacing:.01em;text-shadow:0 0 26px rgba(0,229,255,.35)}
+h1 .shield{color:var(--acc)}
+.sub{color:var(--mut);margin:8px 0 0;max-width:780px;line-height:1.55}
+.sub strong{color:var(--ink)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 2px}
+.chip{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:var(--acc);
+border:1px solid var(--line);background:rgba(0,229,255,.06);padding:5px 10px;border-radius:999px}
+.chip strong{color:var(--grn)}
+main{max-width:1060px;margin:auto;padding:14px 20px 60px}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);
+border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 10px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(0,229,255,.08)}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.tab{background:#0e1626;color:var(--mut);border:1px solid var(--line);padding:10px 16px;border-radius:999px;cursor:pointer;font-weight:600}
-.tab.on{background:var(--acc);color:#1a1200;border-color:var(--acc)}
-textarea,input[type=text],input[type=url]{width:100%;background:#0e1626;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:15px}
-textarea{min-height:220px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.tab{background:#060d1c;color:var(--mut);border:1px solid var(--line);padding:10px 16px;border-radius:999px;cursor:pointer;font-weight:600}
+.tab:hover{color:var(--acc);border-color:var(--acc)}
+.tab.on{background:linear-gradient(90deg,var(--acc),var(--grn));color:#02141c;border-color:transparent;box-shadow:var(--glow)}
+textarea,input[type=text],input[type=url]{width:100%;background:#050b17;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:15px}
+textarea:focus,input:focus,select:focus{outline:2px solid var(--acc);outline-offset:1px;box-shadow:var(--glow)}
+textarea{min-height:220px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;color:#c8ffe9}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center}
-button.primary{background:var(--acc);color:#1a1200;border:0;padding:13px 26px;border-radius:999px;font-weight:800;font-size:16px;cursor:pointer}
-button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);padding:11px 18px;border-radius:999px;cursor:pointer;font-weight:600}
-select{background:#0e1626;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+button.primary{background:linear-gradient(90deg,var(--acc),var(--grn));color:#02141c;border:0;padding:13px 26px;border-radius:999px;font-weight:800;font-size:16px;cursor:pointer;box-shadow:var(--glow)}
+button.primary:hover{filter:brightness(1.12)}
+button.ghost{background:rgba(0,229,255,.04);color:var(--ink);border:1px solid var(--line);padding:11px 18px;border-radius:999px;cursor:pointer;font-weight:600}
+button.ghost:hover{border-color:var(--acc);color:var(--acc)}
+select{background:#050b17;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
 .hidden{display:none}.mut{color:var(--mut);font-size:14px;line-height:1.55}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--grn)}
 .scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.score{background:#0e1626;border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center}
-.score .g{font-size:44px;font-weight:900}.score .n{font-size:15px;color:var(--mut)}
-.bar{height:8px;background:#1c2942;border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%}
-.verdict{font-size:19px;font-weight:800;padding:14px 16px;border-radius:12px;background:#0e1626;border-left:6px solid var(--acc)}
-.finding{border:1px solid var(--line);border-left:6px solid var(--mut);border-radius:12px;padding:13px 15px;margin:10px 0;background:#0e1626}
-.finding.critical{border-left-color:var(--red)}.finding.high{border-left-color:var(--org)}
-.finding.medium{border-left-color:var(--yel)}.finding.low{border-left-color:#5b8def}.finding.info{border-left-color:var(--grn)}
-.sev{font-size:11px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:99px;background:#1c2942}
-.loc{color:var(--mut);font-family:ui-monospace,monospace;font-size:12.5px;word-break:break-all}
-.ev{background:#081020;border-radius:8px;padding:8px 10px;font-family:ui-monospace,monospace;font-size:12px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;margin:8px 0}
+.score{background:#050b17;border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center}
+.ring{--p:0;--c:var(--acc);width:96px;height:96px;margin:0 auto 8px;border-radius:50%;display:grid;place-items:center;
+background:conic-gradient(var(--c) calc(var(--p)*1%),#12263f 0);box-shadow:0 0 22px rgba(0,229,255,.25);position:relative}
+.ring::before{content:"";position:absolute;inset:9px;border-radius:50%;background:#050b17}
+.ring .g{position:relative;font-size:40px;font-weight:900;text-shadow:0 0 16px currentColor}
+.score .n{font-size:15px;color:var(--mut)}
+.verdict{font-size:19px;font-weight:800;padding:14px 16px;border-radius:12px;background:#050b17;border-left:6px solid var(--acc);box-shadow:inset 0 0 24px rgba(0,229,255,.06)}
+.finding{border:1px solid var(--line);border-left:6px solid var(--mut);border-radius:12px;padding:13px 15px;margin:10px 0;background:#050b17}
+.finding.critical{border-left-color:var(--red);box-shadow:0 0 16px rgba(255,84,112,.16)}
+.finding.high{border-left-color:var(--org)}.finding.medium{border-left-color:var(--yel)}
+.finding.low{border-left-color:#5b8def}.finding.info{border-left-color:var(--grn)}
+.sev{font-size:11px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:99px;background:#0d2138;color:var(--acc);font-family:ui-monospace,monospace}
+.loc{color:var(--mut);font-family:ui-monospace,monospace;font-size:12.5px;word-break:break-all;margin-top:4px}
+.owasp-tag{color:var(--yel)}
+.ev{background:#02060f;border:1px solid #0d2138;border-radius:8px;padding:8px 10px;font-family:ui-monospace,monospace;font-size:12px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;margin:8px 0;color:#a7f3d0;max-height:340px;overflow-y:auto}
 .fix{color:#b7f4cd}.why{line-height:1.55}
 h2{margin:4px 0 10px}h3{margin:18px 0 4px}
 .hist button{margin:3px}
-@media print{body{background:#fff;color:#000}.card,.finding,.score,.verdict{background:#fff;border-color:#bbb}header .sub,.mut,.loc{color:#444}.no-print{display:none!important}}
+#status{font-family:ui-monospace,monospace;color:var(--grn)}
+@media print{body{background:#fff;color:#000}.card,.finding,.score,.verdict{background:#fff;border-color:#bbb;box-shadow:none}header .sub,.mut,.loc{color:#444}.no-print,.leo{display:none!important}.ev{background:#f4f4f4;color:#111}}
 </style></head><body>
 <header>
-<h1><span class="lion">🦁🛡</span> Leoport Code Shield</h1>
-<p class="sub"><strong>Built something with AI? Protect it before you launch it.</strong> A friendly senior-developer-grade shield for vibe coders and real coders: checks code quality, OWASP-style security, and functionality, explains every issue in plain English, and gives you a copy-paste fix prompt for your AI. Not a pentest — a guardian.</p>
+<div class="hero">
+<div class="hero-txt">
+<div class="term">leoport@shield:~$ run --protect --before-launch </div>
+<h1>🦁 Leoport <span class="shield">Code Shield</span> 🛡</h1>
+<p class="sub"><strong>Built something with AI? Protect it before you launch it.</strong> A friendly senior-developer-grade shield for vibe coders and real coders: real CVE checks, taint tracking, framework rules and OWASP mapping — explained in plain English, with a copy-paste fix prompt for your AI. Not a pentest — a guardian.</p>
+<div class="chips">
+<span class="chip">OSV.dev <strong>real CVEs</strong></span>
+<span class="chip">taint tracking <strong>source → sink</strong></span>
+<span class="chip">Next.js · Express · React · Firebase · Supabase</span>
+<span class="chip">OWASP <strong>Top 10</strong></span>
+<span class="chip">CI action + <strong>badge</strong></span>
+</div>
+</div>
+<img class="leo" src="data:image/webp;base64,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" alt="Leo, the Leoport mascot, in his developer hoodie" width="164" height="420" loading="eager">
+</div>
 </header>
 <main>
 <section class="card no-print">
@@ -54,16 +104,16 @@ h2{margin:4px 0 10px}h3{margin:18px 0 4px}
 <select id="lang"><option value="app.js">JavaScript (.js)</option><option value="index.html">HTML</option>
 <option value="style.css">CSS</option><option value="main.py">Python</option><option value="data.json">JSON</option>
 <option value="package.json">package.json</option><option value="server.ts">TypeScript</option></select></div>
-<textarea id="code" placeholder="Paste code here…" aria-label="Code to audit"></textarea>
+<textarea id="code" placeholder="Paste code here… (a package.json triggers a real OSV.dev CVE check)" aria-label="Code to audit"></textarea>
 </div>
 <div id="pane-files" class="hidden">
 <input type="file" id="fileInput" multiple accept=".js,.jsx,.ts,.tsx,.html,.htm,.css,.py,.json,.md,.txt,.php,.rb,.go,.java,.sh,.sql,.yml,.yaml,.zip,.env" aria-label="Upload files">
-<p class="mut">Text files or a .zip of the project. Analysis runs in your browser — files are not uploaded to a server.</p>
+<p class="mut">Text files or a .zip of the project. Code analysis runs in your browser; only dependency names/versions from package.json are sent to OSV.dev for CVE lookup.</p>
 <p class="mut" id="fileList"></p>
 </div>
 <div id="pane-repo" class="hidden">
 <input type="url" id="repoUrl" placeholder="https://github.com/owner/repo" aria-label="GitHub repo URL">
-<p class="mut">Public repos. Up to 60 text files analyzed (source first, node_modules skipped).</p>
+<p class="mut">Public repos. Up to 60 text files analyzed (source first, node_modules skipped), taint tracked across files, dependencies checked against OSV.dev.</p>
 </div>
 <div id="pane-url" class="hidden">
 <input type="url" id="siteUrl" placeholder="https://your-site.vercel.app" aria-label="Live website URL">
@@ -72,6 +122,7 @@ h2{margin:4px 0 10px}h3{margin:18px 0 4px}
 <div class="row">
 <button class="primary" id="run">🔍 Run audit</button>
 <button class="ghost" id="sampleBad">Try vulnerable sample</button>
+<button class="ghost" id="sampleCve">Try CVE sample (OSV)</button>
 <button class="ghost" id="sampleClean">Try clean sample</button>
 <span class="mut" id="status" role="status"></span>
 </div>
@@ -87,12 +138,13 @@ h2{margin:4px 0 10px}h3{margin:18px 0 4px}
 <button class="ghost" id="printBtn">🖨 Print / PDF</button>
 </div></div>
 <div class="card"><h2>Findings</h2><div id="findings"></div></div>
+<div class="card no-print"><div id="ciBox"></div></div>
 </section>
 
 <section class="card no-print"><h2>History</h2><div class="hist" id="history"><span class="mut">No audits yet on this browser.</span></div></section>
 
 <section class="card"><h2>Honest limits — read this</h2>
-<p class="mut">This is <strong>static analysis + benign live probes</strong>, not a penetration test. It reads code and response headers the way a senior dev reviews a pull request; it does <strong>not</strong> exploit anything, log in, fuzz inputs, or test business logic, race conditions, or server configuration beyond visible headers. A clean score means "no known red flags found", not "unhackable". Dependency flags are heuristics (verify with <code>npm audit</code>), not confirmed CVEs. Console errors in a real browser cannot be seen server-side. Only audit code and sites you own or have written permission to test. For production systems handling money or personal data, pair this with a real pentest.</p>
+<p class="mut">This is <strong>static analysis + benign live probes + real dependency CVE lookup (OSV.dev)</strong>, not a penetration test. It reads code and response headers the way a senior dev reviews a pull request; it does <strong>not</strong> exploit anything, log in, fuzz inputs, or test business logic, race conditions, or server configuration beyond visible headers. Taint tracking is "lite": it follows user input through variables (including across files) into dangerous sinks and recognizes common sanitizers, but it is not a full compiler-grade data-flow engine — treat a clean result as "no known red flags found", not "unhackable". If OSV.dev is unreachable, the report says so instead of pretending dependencies are clean. Console errors in a real browser cannot be seen server-side. Only audit code and sites you own or have written permission to test. For production systems handling money or personal data, pair this with a real pentest.</p>
 <p class="mut">🦁 Leoport Industries — Human Excellence, Engineered. · <a href="https://leoport-calculators.vercel.app/" style="color:var(--acc)">182 free calculators</a></p>
 </section>
 </main>
