@@ -1,0 +1,1 @@
+{"cleanUrls":true,"functions":{"api/probe.js":{"maxDuration":30},"api/repo.js":{"maxDuration":30}}}
