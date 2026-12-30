@@ -1,1 +1,46 @@
-{"cleanUrls":true,"functions":{"api/probe.js":{"maxDuration":30},"api/repo.js":{"maxDuration":30}}}
+{
+  "cleanUrls": true,
+  "functions": {
+    "api/probe.js": {
+      "maxDuration": 30
+    },
+    "api/repo.js": {
+      "maxDuration": 30
+    }
+  },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=()"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "https://leoport-code-audit.vercel.app"
+        }
+      ]
+    }
+  ]
+}

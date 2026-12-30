@@ -1,5 +1,6 @@
 // Fetch a public GitHub repo's text files (capped) for client-side analysis.
 module.exports = async (req, res) => {
+  // Intentional: public read-only API (no credentials/cookies), callable from the Muse space/course pages.
   res.setHeader('Access-Control-Allow-Origin', '*');
   try {
     const raw = (req.query && req.query.url) || '';

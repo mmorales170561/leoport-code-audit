@@ -226,6 +226,7 @@ function reportMd(r) {
   md += '\n_Static analysis + benign probes only — not a pentest. Only audit what you own or have permission to test._\n';
   return md;
 }
+$('#printBtn').onclick = () => window.print();
 $('#copyMd').onclick = async () => { if (lastReport) { await navigator.clipboard.writeText(reportMd(lastReport)); $('#status').textContent = 'Report copied.'; } };
 $('#dlMd').onclick = () => {
   if (!lastReport) return;
